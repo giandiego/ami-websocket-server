@@ -1,0 +1,11 @@
+# ignoramos los archivos de log
+*.log
+
+# ignoramos los archivos de variables de entorno
+.env
+
+# ignoramos los archivos de node_modules
+node_modules
+
+# ignoramos package-lock.json
+package-lock.json

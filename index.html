@@ -1,0 +1,365 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Monitor de Eventos AMI</title>
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+
+    body {
+      font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+      background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+      padding: 20px;
+      min-height: 100vh;
+    }
+
+    .container {
+      max-width: 1200px;
+      margin: 0 auto;
+    }
+
+    .header {
+      background: white;
+      padding: 20px;
+      border-radius: 10px;
+      margin-bottom: 20px;
+      box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+    }
+
+    .status {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .status-dot {
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      background: #ef4444;
+      animation: pulse 2s infinite;
+    }
+
+    .status-dot.connected {
+      background: #10b981;
+    }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.5; }
+    }
+
+    .events-container {
+      background: white;
+      border-radius: 10px;
+      padding: 20px;
+      box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+      max-height: 70vh;
+      overflow-y: auto;
+    }
+
+    .event {
+      padding: 15px;
+      margin-bottom: 10px;
+      border-left: 4px solid #667eea;
+      background: #f9fafb;
+      border-radius: 5px;
+      animation: slideIn 0.3s ease;
+    }
+
+    @keyframes slideIn {
+      from {
+        opacity: 0;
+        transform: translateX(-20px);
+      }
+      to {
+        opacity: 1;
+        transform: translateX(0);
+      }
+    }
+
+    .event-header {
+      display: flex;
+      justify-content: space-between;
+      margin-bottom: 10px;
+    }
+
+    .event-type {
+      font-weight: bold;
+      color: #667eea;
+      font-size: 16px;
+    }
+
+    .event-time {
+      color: #6b7280;
+      font-size: 12px;
+    }
+
+    .event-details {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+      gap: 10px;
+      margin-top: 10px;
+    }
+
+    .event-detail {
+      font-size: 13px;
+    }
+
+    .event-detail strong {
+      color: #374151;
+      display: block;
+    }
+
+    .event-detail span {
+      color: #6b7280;
+    }
+
+    .stats {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+      gap: 15px;
+      margin-top: 15px;
+    }
+
+    .stat-card {
+      background: #f3f4f6;
+      padding: 15px;
+      border-radius: 8px;
+      text-align: center;
+    }
+
+    .stat-value {
+      font-size: 24px;
+      font-weight: bold;
+      color: #667eea;
+    }
+
+    .stat-label {
+      font-size: 12px;
+      color: #6b7280;
+      margin-top: 5px;
+    }
+
+    .clear-btn {
+      background: #ef4444;
+      color: white;
+      border: none;
+      padding: 10px 20px;
+      border-radius: 5px;
+      cursor: pointer;
+      margin-top: 15px;
+    }
+
+    .clear-btn:hover {
+      background: #dc2626;
+    }
+
+    /* Colores para diferentes tipos de eventos */
+    .event.Newchannel { border-left-color: #10b981; }
+    .event.Hangup { border-left-color: #ef4444; }
+    .event.DialBegin { border-left-color: #3b82f6; }
+    .event.DialEnd { border-left-color: #8b5cf6; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="header">
+      <div class="status">
+        <div class="status-dot" id="statusDot"></div>
+        <h1>Monitor de Eventos AMI - Asterisk</h1>
+      </div>
+      
+      <div class="stats">
+        <div class="stat-card">
+          <div class="stat-value" id="totalEvents">0</div>
+          <div class="stat-label">Total Eventos</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-value" id="activeChannels">0</div>
+          <div class="stat-label">Canales Activos</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-value" id="totalCalls">0</div>
+          <div class="stat-label">Llamadas</div>
+        </div>
+      </div>
+
+      <button class="clear-btn" onclick="clearEvents()">Limpiar Eventos</button>
+    </div>
+
+    <div class="events-container" id="eventsContainer">
+      <p style="color: #6b7280; text-align: center;">
+        Esperando eventos del servidor...
+      </p>
+    </div>
+  </div>
+
+  <script>
+    // ⚠️ DIFERENCIA CLAVE: En el navegador, WebSocket es global
+    // NO necesitas: import { WebSocket } from 'ws';
+    
+    const ws = new WebSocket('ws://localhost:3000/ws/events');
+    const eventsContainer = document.getElementById('eventsContainer');
+    const statusDot = document.getElementById('statusDot');
+    const totalEventsEl = document.getElementById('totalEvents');
+    const activeChannelsEl = document.getElementById('activeChannels');
+    const totalCallsEl = document.getElementById('totalCalls');
+
+    // Estadísticas
+    let stats = {
+      total: 0,
+      activeChannels: new Set(),
+      calls: 0
+    };
+
+    ws.onopen = () => {
+      console.log('✅ Conectado al servidor');
+      statusDot.classList.add('connected');
+      
+      // Suscribirse a eventos específicos
+      ws.send(JSON.stringify({
+        type: 'subscribe',
+        channels: ['ami:call', 'ami:queue']
+      }));
+    };
+
+    function updateCallStatus(event) {
+      const { type, data, timestamp } = event || {};
+      const ts = timestamp ? new Date(timestamp).toISOString() : new Date().toISOString();
+      
+      console.log(`[AMI] Evento: ${type} @ ${ts}`);
+      
+      if (data) {
+        const summary = {
+          channel: data.channel,
+          state: data.channelstatedesc || data.channelstate,
+          caller: data.calleridnum,
+          exten: data.exten,
+          context: data.context,
+          uniqueid: data.uniqueid
+        };
+        console.log('Detalles de llamada:', summary);
+        
+        // Actualizar estadísticas
+        if (type === 'Newchannel') {
+          stats.activeChannels.add(data.channel);
+          stats.calls++;
+        } else if (type === 'Hangup') {
+          stats.activeChannels.delete(data.channel);
+        }
+        
+        updateStats();
+        renderEvent(type, data, timestamp);
+      }
+    }
+
+    function renderEvent(type, data, timestamp) {
+      // Limpiar mensaje inicial
+      if (stats.total === 0) {
+        eventsContainer.innerHTML = '';
+      }
+
+      const eventDiv = document.createElement('div');
+      eventDiv.className = `event ${type}`;
+      
+      const time = timestamp ? new Date(timestamp).toLocaleTimeString('es-ES') : new Date().toLocaleTimeString('es-ES');
+      
+      eventDiv.innerHTML = `
+        <div class="event-header">
+          <span class="event-type">${type}</span>
+          <span class="event-time">${time}</span>
+        </div>
+        <div class="event-details">
+          ${data.channel ? `
+            <div class="event-detail">
+              <strong>Canal:</strong>
+              <span>${data.channel}</span>
+            </div>
+          ` : ''}
+          ${data.calleridnum ? `
+            <div class="event-detail">
+              <strong>Caller ID:</strong>
+              <span>${data.calleridnum}</span>
+            </div>
+          ` : ''}
+          ${data.exten ? `
+            <div class="event-detail">
+              <strong>Extensión:</strong>
+              <span>${data.exten}</span>
+            </div>
+          ` : ''}
+          ${data.channelstatedesc ? `
+            <div class="event-detail">
+              <strong>Estado:</strong>
+              <span>${data.channelstatedesc}</span>
+            </div>
+          ` : ''}
+          ${data.uniqueid ? `
+            <div class="event-detail">
+              <strong>Unique ID:</strong>
+              <span>${data.uniqueid}</span>
+            </div>
+          ` : ''}
+        </div>
+      `;
+      
+      // Insertar al inicio
+      eventsContainer.insertBefore(eventDiv, eventsContainer.firstChild);
+      
+      // Limitar a 50 eventos visibles
+      if (eventsContainer.children.length > 50) {
+        eventsContainer.removeChild(eventsContainer.lastChild);
+      }
+    }
+
+    function updateStats() {
+      stats.total++;
+      totalEventsEl.textContent = stats.total;
+      activeChannelsEl.textContent = stats.activeChannels.size;
+      totalCallsEl.textContent = stats.calls;
+    }
+
+    ws.onmessage = (event) => {
+      const data = JSON.parse(event.data);
+      console.log('📨 Evento recibido:', data);
+      
+      if (data.type === 'connected') {
+        console.log('🎉', data.message);
+        return;
+      }
+      
+      // Actualizar tu UI aquí
+      if (data.channel === 'ami' || data.channel === 'ami:call') {
+        updateCallStatus(data.event);
+      }
+    };
+
+    ws.onerror = (error) => {
+      console.error('❌ Error WebSocket:', error);
+      statusDot.classList.remove('connected');
+    };
+
+    ws.onclose = () => {
+      console.log('🔌 Desconectado del servidor');
+      statusDot.classList.remove('connected');
+      // TODO: Implementar reconexión automática
+    };
+
+    function clearEvents() {
+      eventsContainer.innerHTML = '<p style="color: #6b7280; text-align: center;">Esperando eventos del servidor...</p>';
+      stats = {
+        total: 0,
+        activeChannels: new Set(),
+        calls: 0
+      };
+      updateStats();
+    }
+  </script>
+</body>
+</html>
