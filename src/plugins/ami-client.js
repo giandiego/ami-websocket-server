@@ -20,7 +20,7 @@ async function amiClientPlugin(fastify, options) {
 
   // Escuchar eventos de AMI y reemitirlos
   ami.on('managerevent', (event) => {
-    fastify.log.info({ event: event.event }, 'AMI Event received');
+    // fastify.log.info({ event: event.event }, 'AMI Event received');
     
     // Emitir evento para que otros lo escuchen
     amiEventBus.emit('ami:event', {

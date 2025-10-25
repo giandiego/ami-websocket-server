@@ -204,10 +204,10 @@ async function amiActionsPlugin(fastify, options) {
       
       if (callerid) action.callerid = callerid;
       
-      // Añadir variables personalizadas
-      Object.keys(variable).forEach((key, index) => {
-        action[`Variable${index > 0 ? index : ''}`] = `${key}=${variable[key]}`;
-      });
+      // Enviar variables como objeto, asterisk-manager las serializa correctamente
+      if (variable && Object.keys(variable).length > 0) {
+        action.variable = variable;
+      }
       
       return executeAction(action);
     },

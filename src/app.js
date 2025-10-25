@@ -6,6 +6,7 @@ import websocket from '@fastify/websocket';
 import amiClientPlugin from './plugins/ami-client.js';
 import amiActionsPlugin from './plugins/ami-actions.js';
 import swaggerPlugin from './plugins/swagger.js';
+import dialerPlugin from './plugins/dialer.js';
 
 // Routes
 import healthRoutes from './routes/health.js';
@@ -14,6 +15,7 @@ import agentRoutes from './routes/agents/index.js';
 import queueRoutes from './routes/queues/index.js';
 import channelsRoutes from './routes/channels/index.js';
 import endpointsRoutes from './routes/endpoints/index.js';
+import dialerRoutes from './routes/dialer/index.js';
 
 export async function build() {
   const app = Fastify({
@@ -42,7 +44,6 @@ export async function build() {
     options: {
       maxPayload: 1048576, // 1MB
       verifyClient: (info, next) => {
-        // Aquí puedes validar tokens, etc.
         next(true);
       }
     }
@@ -51,6 +52,7 @@ export async function build() {
   // Plugin personalizado para AMI
   await app.register(amiClientPlugin);
   await app.register(amiActionsPlugin);
+  await app.register(dialerPlugin);
 
   // Documentación (Swagger + Scalar)
   if (process.env.ENABLE_DOCS !== 'false') {
@@ -64,6 +66,7 @@ export async function build() {
   await app.register(queueRoutes, { prefix: '/api/queues' });
   await app.register(channelsRoutes, { prefix: '/api/channels' });
   await app.register(endpointsRoutes, { prefix: '/api/endpoints' });
+  await app.register(dialerRoutes, { prefix: '/api/dialer' });
 
   return app;
 }
